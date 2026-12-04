@@ -106,7 +106,7 @@ export function useTimer(workout: Ref<Workout>) {
     const isCountdown = !phaseChanged && seconds < secondsLeft.value && seconds <= 3;
     secondsLeft.value = seconds;
     if (isCountdown) {
-      playBeep(440, 0.1);
+      playBeep();
     }
   };
 

@@ -1,5 +1,17 @@
 let audioCtx: AudioContext | null = null;
+let output: AudioNode | null = null;
 let isUnlocked = false;
+
+// Loud enough to cut through gym noise: near full-scale level, harmonic-rich
+// waveforms and pitches in the 1–4 kHz range where hearing is most sensitive.
+const PEAK = 0.9;
+
+type Note = {
+  type: OscillatorType;
+  frequencies: number[];
+  start: number;
+  duration: number;
+};
 
 export function useSound() {
   const getAudioContext = () => {
@@ -11,6 +23,51 @@ export function useSound() {
       }
     }
     return audioCtx;
+  };
+
+  // Limiter on the master bus so overlapping notes stay loud without clipping.
+  const getOutput = (ctx: AudioContext) => {
+    if (!output) {
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -3;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.1;
+      limiter.connect(ctx.destination);
+      output = limiter;
+    }
+    return output;
+  };
+
+  const getRunningContext = () => {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    return ctx;
+  };
+
+  const playNote = (ctx: AudioContext, { type, frequencies, start, duration }: Note) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = type;
+    if (frequencies.length === 1) {
+      osc.frequency.value = frequencies[0]!;
+    } else {
+      const step = duration / frequencies.length;
+      frequencies.forEach((f, i) => osc.frequency.setValueAtTime(f, start + i * step));
+    }
+
+    // Hold at full level, then a short fade to avoid a click at the end.
+    gain.gain.setValueAtTime(PEAK, start);
+    gain.gain.setValueAtTime(PEAK, start + duration * 0.75);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+
+    osc.connect(gain);
+    gain.connect(getOutput(ctx));
+
+    osc.start(start);
+    osc.stop(start + duration);
   };
 
   const unlock = () => {
@@ -31,26 +88,11 @@ export function useSound() {
     }
   };
 
-  const playBeep = (frequency = 440, duration = 0.15) => {
+  const playBeep = (frequency = 1320, duration = 0.2) => {
     try {
-      const ctx = getAudioContext();
+      const ctx = getRunningContext();
       if (!ctx) return;
-      if (ctx.state !== 'running') ctx.resume().catch(() => {});
-
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'sine';
-      osc.frequency.value = frequency;
-
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start();
-      osc.stop(ctx.currentTime + duration);
+      playNote(ctx, { type: 'square', frequencies: [frequency], start: ctx.currentTime, duration });
     } catch (e) {
       console.error('Błąd odtwarzania dźwięku:', e);
     }
@@ -58,26 +100,14 @@ export function useSound() {
 
   const playChangeSound = () => {
     try {
-      const ctx = getAudioContext();
+      const ctx = getRunningContext();
       if (!ctx) return;
-      if (ctx.state !== 'running') ctx.resume().catch(() => {});
-
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(587.33, now); // D5
-      osc.frequency.setValueAtTime(880, now + 0.15); // A5
-
-      gain.gain.setValueAtTime(0.15, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(now);
-      osc.stop(now + 0.35);
+      playNote(ctx, {
+        type: 'square',
+        frequencies: [1174.66, 1760, 1174.66, 1760], // D6 / A6, two-tone alert
+        start: ctx.currentTime,
+        duration: 0.6,
+      });
     } catch (e) {
       console.error('Błąd odtwarzania dźwięku zmiany:', e);
     }
@@ -85,26 +115,15 @@ export function useSound() {
 
   const playFinishSound = () => {
     try {
-      const ctx = getAudioContext();
+      const ctx = getRunningContext();
       if (!ctx) return;
-      if (ctx.state !== 'running') ctx.resume().catch(() => {});
-
-      [523.25, 659.25, 783.99].forEach((frequency, i) => {
-        const start = ctx.currentTime + i * 0.18;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.type = 'triangle';
-        osc.frequency.value = frequency;
-
-        gain.gain.setValueAtTime(0.15, start);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.3);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(start);
-        osc.stop(start + 0.3);
+      [1046.5, 1318.5, 1568].forEach((frequency, i) => {
+        playNote(ctx, {
+          type: 'sawtooth',
+          frequencies: [frequency], // C6, E6, G6
+          start: ctx.currentTime + i * 0.2,
+          duration: i === 2 ? 0.6 : 0.2,
+        });
       });
     } catch (e) {
       console.error('Błąd odtwarzania dźwięku zakończenia:', e);

@@ -55,7 +55,7 @@ class FakeAudioContext {
       connect() {},
       stop() {},
       start: () => {
-        sounds.push(osc.type === 'sine' ? 'beep' : osc.sweep ? 'change' : 'finish');
+        sounds.push(osc.sweep ? 'change' : osc.type === 'square' ? 'beep' : 'finish');
       },
     };
     return osc;
@@ -63,6 +63,18 @@ class FakeAudioContext {
 
   createGain() {
     return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+  }
+
+  createDynamicsCompressor() {
+    const param = () => ({ value: 0 });
+    return {
+      threshold: param(),
+      knee: param(),
+      ratio: param(),
+      attack: param(),
+      release: param(),
+      connect() {},
+    };
   }
 }
 
